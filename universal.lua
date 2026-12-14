@@ -1,7 +1,6 @@
 --[=[
-    REBASE HUB — Universal Roblox Script (Luau)
-    Clean collapsible & draggable UI in PlayerGui (no external UI dependencies).
-    Toggle UI: RightShift | Minimize: '-' button | Aimbot hotkey: Q
+    REBASE HUB — Универсальный скрипт + Zero Line (Luau)
+    Открыть/скрыть панель: '0' | Свернуть: '-' | Бинд аима настраивается в меню
 ]=]
 
 local Players = game:GetService("Players")
@@ -13,17 +12,20 @@ local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
 
 -- ============================================================================
--- Config
+-- Конфиг
 -- ============================================================================
 local Config = {
     Aim = {
         Enabled = false,
+        KeyCode = Enum.KeyCode.Q,
+        ModeIndex = 1, -- 1: Игроки, 2: Дроны, 3: Все
+        Modes = { "Игроки", "Дроны", "Все" },
         TargetPart = "HumanoidRootPart",
         FOV = 180,
         ShowFOV = true,
         Smoothness = 0.25,
         TeamCheck = false,
-        MaxDistance = 300,
+        MaxDistance = 350,
     },
     ESP = {
         Enabled = true,
@@ -34,11 +36,11 @@ local Config = {
         MaxDistance = 400,
         ColorIndex = 1,
         Colors = {
-            { Name = "Red",    Color = Color3.fromRGB(255, 70, 70) },
-            { Name = "Cyan",   Color = Color3.fromRGB(60, 210, 255) },
-            { Name = "Green",  Color = Color3.fromRGB(70, 235, 120) },
-            { Name = "Yellow", Color = Color3.fromRGB(255, 210, 60) },
-            { Name = "White",  Color = Color3.fromRGB(240, 240, 245) },
+            { Name = "Красный", Color = Color3.fromRGB(255, 70, 70) },
+            { Name = "Голубой", Color = Color3.fromRGB(60, 210, 255) },
+            { Name = "Зелёный", Color = Color3.fromRGB(70, 235, 120) },
+            { Name = "Жёлтый",  Color = Color3.fromRGB(255, 210, 60) },
+            { Name = "Белый",   Color = Color3.fromRGB(240, 240, 245) },
         },
     },
     Move = {
@@ -50,6 +52,7 @@ local Config = {
         InfJump = false,
     },
     ZeroLine = {
+        DroneESP = false,
         NpcESP = false,
         PromptESP = false,
         AutoPrompt = false,
@@ -58,9 +61,10 @@ local Config = {
 }
 
 local State = {
-    LockedTarget = nil,
+    LockedTarget = nil, -- Player or Model (drone)
+    WaitingForAimKey = false,
     Minimized = false,
-    ActiveTab = "Combat",
+    ActiveTab = "Бой",
     ESPObjects = {},
     WorldESPObjects = {},
     FlyBV = nil,
@@ -68,7 +72,7 @@ local State = {
 }
 
 -- ============================================================================
--- Helpers
+-- Вспомогательные функции
 -- ============================================================================
 local function getChar(player)
     player = player or LocalPlayer
@@ -86,8 +90,25 @@ local function isSameTeam(player)
     return LocalPlayer.Team == player.Team
 end
 
+local function isDroneModel(model)
+    if not model or not model:IsA("Model") then return false end
+    if Players:GetPlayerFromCharacter(model) then return false end
+    local nameLower = model.Name:lower()
+    local parentLower = model.Parent and model.Parent.Name:lower() or ""
+    if nameLower:find("drone") or parentLower:find("drone") then
+        local part = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
+        return part ~= nil
+    end
+    return false
+end
+
+local function getDronePart(model)
+    if not model or not model.Parent then return nil end
+    return model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
+end
+
 -- ============================================================================
--- UI Construction
+-- Интерфейс
 -- ============================================================================
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 local oldGui = PlayerGui:FindFirstChild("RebaseHubGUI")
@@ -101,7 +122,7 @@ Gui.DisplayOrder = 999999
 Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 Gui.Parent = PlayerGui
 
--- FOV Circle
+-- Круг FOV
 local FOVCircle = Instance.new("Frame")
 FOVCircle.Name = "FOVCircle"
 FOVCircle.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -121,11 +142,11 @@ FOVStroke.Thickness = 1.5
 FOVStroke.Transparency = 0.25
 FOVStroke.Parent = FOVCircle
 
--- Main Panel
+-- Главная панель
 local Main = Instance.new("Frame")
 Main.Name = "MainPanel"
-Main.Size = UDim2.fromOffset(320, 340)
-Main.Position = UDim2.new(0, 24, 0.5, -170)
+Main.Size = UDim2.fromOffset(350, 360)
+Main.Position = UDim2.new(0, 24, 0.5, -180)
 Main.BackgroundColor3 = Color3.fromRGB(18, 19, 24)
 Main.BorderSizePixel = 0
 Main.Parent = Gui
@@ -139,7 +160,7 @@ MainStroke.Color = Color3.fromRGB(48, 52, 66)
 MainStroke.Thickness = 1
 MainStroke.Parent = Main
 
--- Header (Draggable)
+-- Шапка
 local Header = Instance.new("Frame")
 Header.Size = UDim2.new(1, 0, 0, 38)
 Header.BackgroundColor3 = Color3.fromRGB(24, 26, 33)
@@ -154,7 +175,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -80, 1, 0)
 Title.Position = UDim2.fromOffset(14, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "REBASE HUB"
+Title.Text = "REBASE HUB  [0]"
 Title.TextColor3 = Color3.fromRGB(235, 240, 255)
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 14
@@ -175,14 +196,14 @@ local MinCorner = Instance.new("UICorner")
 MinCorner.CornerRadius = UDim.new(0, 6)
 MinCorner.Parent = MinBtn
 
--- Body Container
+-- Тело
 local Body = Instance.new("Frame")
 Body.Size = UDim2.new(1, 0, 1, -38)
 Body.Position = UDim2.fromOffset(0, 38)
 Body.BackgroundTransparency = 1
 Body.Parent = Main
 
--- Tab Bar
+-- Вкладки
 local TabBar = Instance.new("Frame")
 TabBar.Size = UDim2.new(1, -20, 0, 30)
 TabBar.Position = UDim2.fromOffset(10, 8)
@@ -191,28 +212,11 @@ TabBar.Parent = Body
 
 local TabLayout = Instance.new("UIListLayout")
 TabLayout.FillDirection = Enum.FillDirection.Horizontal
-TabLayout.Padding = UDim.new(0, 6)
+TabLayout.Padding = UDim.new(0, 5)
 TabLayout.Parent = TabBar
 
 local Pages = {}
 local TabButtons = {}
-
-local function addButton(page, label, onClick)
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.new(1, -4, 0, 32)
-    btn.BackgroundColor3 = Color3.fromRGB(45, 75, 145)
-    btn.Text = label
-    btn.TextColor3 = Color3.fromRGB(240, 244, 255)
-    btn.Font = Enum.Font.GothamSemibold
-    btn.TextSize = 13
-    btn.Parent = page
-
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 6)
-    c.Parent = btn
-
-    btn.MouseButton1Click:Connect(onClick)
-end
 
 local function createPage(name)
     local page = Instance.new("ScrollingFrame")
@@ -232,7 +236,7 @@ local function createPage(name)
     Pages[name] = page
 
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.fromOffset(96, 28)
+    btn.Size = UDim2.fromOffset(78, 28)
     btn.BackgroundColor3 = (name == State.ActiveTab) and Color3.fromRGB(65, 115, 225) or Color3.fromRGB(28, 31, 40)
     btn.Text = name
     btn.TextColor3 = Color3.fromRGB(240, 242, 250)
@@ -246,9 +250,7 @@ local function createPage(name)
 
     btn.MouseButton1Click:Connect(function()
         State.ActiveTab = name
-        for k, p in pairs(Pages) do
-            p.Visible = (k == name)
-        end
+        for k, p in pairs(Pages) do p.Visible = (k == name) end
         for k, b in pairs(TabButtons) do
             b.BackgroundColor3 = (k == name) and Color3.fromRGB(65, 115, 225) or Color3.fromRGB(28, 31, 40)
         end
@@ -292,11 +294,17 @@ local function addToggle(page, label, initial, onChange)
     pc.Parent = pill
 
     local val = initial
-    row.MouseButton1Click:Connect(function()
-        val = not val
+    local function setVal(newVal)
+        val = newVal
         pill.BackgroundColor3 = val and Color3.fromRGB(65, 185, 110) or Color3.fromRGB(55, 58, 72)
+    end
+
+    row.MouseButton1Click:Connect(function()
+        setVal(not val)
         onChange(val)
     end)
+
+    return setVal
 end
 
 local function addStepper(page, label, initial, step, minV, maxV, fmt, onChange)
@@ -375,64 +383,91 @@ local function addCycle(page, label, options, initialIdx, onChange)
     end)
 end
 
--- Build Pages
-local combatPage = createPage("Combat")
-addToggle(combatPage, "Aimbot (Key: Q)", Config.Aim.Enabled, function(v)
+local function addButton(page, label, onClick)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -4, 0, 32)
+    btn.BackgroundColor3 = Color3.fromRGB(45, 75, 145)
+    btn.Text = label
+    btn.TextColor3 = Color3.fromRGB(240, 244, 255)
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 13
+    btn.Parent = page
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 6)
+    c.Parent = btn
+
+    btn.MouseButton1Click:Connect(onClick)
+    return btn
+end
+
+-- Наполнение вкладок
+local combatPage = createPage("Бой")
+local setAimToggle = addToggle(combatPage, "Аимбот", Config.Aim.Enabled, function(v)
     Config.Aim.Enabled = v
     if not v then State.LockedTarget = nil end
 end)
-addCycle(combatPage, "Aim Part", { "HumanoidRootPart", "Head" }, 1, function(_, val)
+local aimKeyBtn
+aimKeyBtn = addButton(combatPage, "Бинд аима: " .. Config.Aim.KeyCode.Name, function()
+    State.WaitingForAimKey = true
+    aimKeyBtn.Text = "Нажми любую клавишу..."
+end)
+addCycle(combatPage, "Цель аима", Config.Aim.Modes, Config.Aim.ModeIndex, function(idx)
+    Config.Aim.ModeIndex = idx
+    State.LockedTarget = nil
+end)
+addCycle(combatPage, "Часть тела", { "HumanoidRootPart", "Head" }, 1, function(_, val)
     Config.Aim.TargetPart = val
 end)
-addToggle(combatPage, "Show FOV Circle", Config.Aim.ShowFOV, function(v)
+addToggle(combatPage, "Круг FOV", Config.Aim.ShowFOV, function(v)
     Config.Aim.ShowFOV = v
 end)
-addStepper(combatPage, "Aim FOV", Config.Aim.FOV, 20, 40, 500, "%d", function(v)
+addStepper(combatPage, "Радиус FOV", Config.Aim.FOV, 20, 40, 500, "%d", function(v)
     Config.Aim.FOV = v
     FOVCircle.Size = UDim2.fromOffset(v * 2, v * 2)
 end)
-addStepper(combatPage, "Smoothness", Config.Aim.Smoothness, 0.05, 0.05, 1.0, "%.2f", function(v)
+addStepper(combatPage, "Плавность", Config.Aim.Smoothness, 0.05, 0.05, 1.0, "%.2f", function(v)
     Config.Aim.Smoothness = v
 end)
-addToggle(combatPage, "Team Check", Config.Aim.TeamCheck, function(v)
+addToggle(combatPage, "Игнор своей команды", Config.Aim.TeamCheck, function(v)
     Config.Aim.TeamCheck = v
 end)
 
-local visualsPage = createPage("Visuals")
-addToggle(visualsPage, "ESP Enabled", Config.ESP.Enabled, function(v)
+local visualsPage = createPage("Визуал")
+addToggle(visualsPage, "ЕСП игроков", Config.ESP.Enabled, function(v)
     Config.ESP.Enabled = v
 end)
-addToggle(visualsPage, "Boxes", Config.ESP.Boxes, function(v)
+addToggle(visualsPage, "Боксы", Config.ESP.Boxes, function(v)
     Config.ESP.Boxes = v
 end)
-addToggle(visualsPage, "Names", Config.ESP.Names, function(v)
+addToggle(visualsPage, "Ники", Config.ESP.Names, function(v)
     Config.ESP.Names = v
 end)
-addToggle(visualsPage, "Health", Config.ESP.Health, function(v)
+addToggle(visualsPage, "Здоровье (HP)", Config.ESP.Health, function(v)
     Config.ESP.Health = v
 end)
-addToggle(visualsPage, "Distance", Config.ESP.Distance, function(v)
+addToggle(visualsPage, "Дистанция", Config.ESP.Distance, function(v)
     Config.ESP.Distance = v
 end)
-addCycle(visualsPage, "ESP Color", { "Red", "Cyan", "Green", "Yellow", "White" }, Config.ESP.ColorIndex, function(idx)
+addCycle(visualsPage, "Цвет ЕСП", { "Красный", "Голубой", "Зелёный", "Жёлтый", "Белый" }, Config.ESP.ColorIndex, function(idx)
     Config.ESP.ColorIndex = idx
 end)
-addStepper(visualsPage, "Max Distance", Config.ESP.MaxDistance, 50, 100, 1000, "%d", function(v)
+addStepper(visualsPage, "Макс. дистанция", Config.ESP.MaxDistance, 50, 100, 1000, "%d", function(v)
     Config.ESP.MaxDistance = v
 end)
 
-local movePage = createPage("Movement")
-addToggle(movePage, "Speed Hack", Config.Move.SpeedEnabled, function(v)
+local movePage = createPage("Движение")
+addToggle(movePage, "Спидхак", Config.Move.SpeedEnabled, function(v)
     Config.Move.SpeedEnabled = v
     if not v then
         local _, hum = getChar()
         if hum then hum.WalkSpeed = 16 end
     end
 end)
-addStepper(movePage, "WalkSpeed", Config.Move.WalkSpeed, 4, 16, 150, "%d", function(v)
+addStepper(movePage, "Скорость", Config.Move.WalkSpeed, 4, 16, 150, "%d", function(v)
     Config.Move.WalkSpeed = v
 end)
-addToggle(movePage, "Fly", Config.Move.FlyEnabled, function(v)
+addToggle(movePage, "Полёт (Fly)", Config.Move.FlyEnabled, function(v)
     Config.Move.FlyEnabled = v
     if not v then
         if State.FlyBV then State.FlyBV:Destroy(); State.FlyBV = nil end
@@ -441,37 +476,40 @@ addToggle(movePage, "Fly", Config.Move.FlyEnabled, function(v)
         if hum then hum.PlatformStand = false end
     end
 end)
-addStepper(movePage, "Fly Speed", Config.Move.FlySpeed, 10, 20, 200, "%d", function(v)
+addStepper(movePage, "Скорость полёта", Config.Move.FlySpeed, 10, 20, 200, "%d", function(v)
     Config.Move.FlySpeed = v
 end)
-addToggle(movePage, "Noclip", Config.Move.Noclip, function(v)
+addToggle(movePage, "Ноуклип", Config.Move.Noclip, function(v)
     Config.Move.Noclip = v
 end)
-addToggle(movePage, "Infinite Jump", Config.Move.InfJump, function(v)
+addToggle(movePage, "Беск. прыжок", Config.Move.InfJump, function(v)
     Config.Move.InfJump = v
 end)
 
 local zlPage = createPage("Zero Line")
-addToggle(zlPage, "NPC / Mob ESP", Config.ZeroLine.NpcESP, function(v)
+addToggle(zlPage, "ЕСП на дроны", Config.ZeroLine.DroneESP, function(v)
+    Config.ZeroLine.DroneESP = v
+end)
+addToggle(zlPage, "ЕСП на NPC", Config.ZeroLine.NpcESP, function(v)
     Config.ZeroLine.NpcESP = v
 end)
-addToggle(zlPage, "Loot / Prompt ESP", Config.ZeroLine.PromptESP, function(v)
+addToggle(zlPage, "ЕСП на лут / промпты", Config.ZeroLine.PromptESP, function(v)
     Config.ZeroLine.PromptESP = v
 end)
-addToggle(zlPage, "Auto-Interact Prompts", Config.ZeroLine.AutoPrompt, function(v)
+addToggle(zlPage, "Авто-сбор (Prompts)", Config.ZeroLine.AutoPrompt, function(v)
     Config.ZeroLine.AutoPrompt = v
 end)
-addStepper(zlPage, "Prompt Range", Config.ZeroLine.PromptRange, 2, 6, 30, "%d", function(v)
+addStepper(zlPage, "Радиус сбора", Config.ZeroLine.PromptRange, 2, 6, 30, "%d", function(v)
     Config.ZeroLine.PromptRange = v
 end)
-addButton(zlPage, "Dump Remotes & Folders (F9)", function()
-    print("=== [ZERO LINE] Workspace Folders ===")
+addButton(zlPage, "Дамп ремоутов в F9", function()
+    print("=== [ZERO LINE] Папки Workspace ===")
     for _, obj in ipairs(Workspace:GetChildren()) do
         if obj:IsA("Folder") or obj:IsA("Model") then
             print("WS:", obj.ClassName, obj.Name)
         end
     end
-    print("=== [ZERO LINE] ReplicatedStorage Remotes ===")
+    print("=== [ZERO LINE] Ремоуты ReplicatedStorage ===")
     local rs = game:GetService("ReplicatedStorage")
     for _, obj in ipairs(rs:GetDescendants()) do
         if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
@@ -480,11 +518,11 @@ addButton(zlPage, "Dump Remotes & Folders (F9)", function()
     end
 end)
 
--- Minimize & Dragging
+-- Сворачивание и перетаскивание
 MinBtn.MouseButton1Click:Connect(function()
     State.Minimized = not State.Minimized
     Body.Visible = not State.Minimized
-    Main.Size = State.Minimized and UDim2.fromOffset(320, 38) or UDim2.fromOffset(320, 340)
+    Main.Size = State.Minimized and UDim2.fromOffset(350, 38) or UDim2.fromOffset(350, 360)
     MinBtn.Text = State.Minimized and "+" or "-"
 end)
 
@@ -509,30 +547,64 @@ UserInputService.InputEnded:Connect(function(input)
 end)
 
 -- ============================================================================
--- Aimbot & ESP Logic
+-- Логика аима (Игроки + Дроны) и ЕСП
 -- ============================================================================
+local function getTargetPart(target)
+    if not target then return nil end
+    if typeof(target) == "Instance" and target:IsA("Player") then
+        local char, _, root = getChar(target)
+        if not char then return nil end
+        return char:FindFirstChild(Config.Aim.TargetPart) or root
+    elseif typeof(target) == "Instance" and target:IsA("Model") then
+        return getDronePart(target)
+    end
+    return nil
+end
+
 local function getClosestAimTarget()
     local _, _, myRoot = getChar()
     if not myRoot then return nil end
     local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
     local best, bestDist = nil, Config.Aim.FOV
+    local mode = Config.Aim.ModeIndex -- 1: Игроки, 2: Дроны, 3: Все
 
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer and not isSameTeam(p) then
-            local char, _, root = getChar(p)
-            if char and root and (root.Position - myRoot.Position).Magnitude <= Config.Aim.MaxDistance then
-                local part = char:FindFirstChild(Config.Aim.TargetPart) or root
-                local sp, onScreen = Camera:WorldToViewportPoint(part.Position)
-                if onScreen and sp.Z > 0 then
-                    local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-                    if d < bestDist then
-                        bestDist = d
-                        best = p
+    if mode == 1 or mode == 3 then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and not isSameTeam(p) then
+                local char, _, root = getChar(p)
+                if char and root and (root.Position - myRoot.Position).Magnitude <= Config.Aim.MaxDistance then
+                    local part = char:FindFirstChild(Config.Aim.TargetPart) or root
+                    local sp, onScreen = Camera:WorldToViewportPoint(part.Position)
+                    if onScreen and sp.Z > 0 then
+                        local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                        if d < bestDist then
+                            bestDist = d
+                            best = p
+                        end
                     end
                 end
             end
         end
     end
+
+    if mode == 2 or mode == 3 then
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if isDroneModel(obj) then
+                local part = getDronePart(obj)
+                if part and (part.Position - myRoot.Position).Magnitude <= Config.Aim.MaxDistance then
+                    local sp, onScreen = Camera:WorldToViewportPoint(part.Position)
+                    if onScreen and sp.Z > 0 then
+                        local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                        if d < bestDist then
+                            bestDist = d
+                            best = obj
+                        end
+                    end
+                end
+            end
+        end
+    end
+
     return best
 end
 
@@ -616,9 +688,49 @@ local function updateZeroLine()
     local _, _, myRoot = getChar()
     if not myRoot then return end
 
+    if Config.ZeroLine.DroneESP then
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if isDroneModel(obj) then
+                local part = getDronePart(obj)
+                if part then
+                    local dist = (part.Position - myRoot.Position).Magnitude
+                    if dist <= Config.ESP.MaxDistance then
+                        local box = Instance.new("BoxHandleAdornment")
+                        box.Adornee = part
+                        box.AlwaysOnTop = true
+                        box.ZIndex = 5
+                        box.Size = Vector3.new(3, 2, 3)
+                        box.Color3 = Color3.fromRGB(0, 225, 255)
+                        box.Transparency = 0.45
+                        box.Parent = part
+                        table.insert(State.WorldESPObjects, box)
+
+                        local bb = Instance.new("BillboardGui")
+                        bb.Adornee = part
+                        bb.Size = UDim2.fromOffset(140, 28)
+                        bb.StudsOffset = Vector3.new(0, 2.5, 0)
+                        bb.AlwaysOnTop = true
+                        bb.Parent = part
+
+                        local lbl = Instance.new("TextLabel")
+                        lbl.Size = UDim2.fromScale(1, 1)
+                        lbl.BackgroundTransparency = 1
+                        lbl.Text = string.format("[ДРОН] %s | %dm", obj.Name, math.floor(dist))
+                        lbl.TextColor3 = Color3.fromRGB(0, 225, 255)
+                        lbl.TextStrokeTransparency = 0.25
+                        lbl.Font = Enum.Font.GothamBold
+                        lbl.TextSize = 11
+                        lbl.Parent = bb
+                        table.insert(State.WorldESPObjects, bb)
+                    end
+                end
+            end
+        end
+    end
+
     if Config.ZeroLine.NpcESP then
         for _, model in ipairs(Workspace:GetDescendants()) do
-            if model:IsA("Model") and not Players:GetPlayerFromCharacter(model) then
+            if model:IsA("Model") and not Players:GetPlayerFromCharacter(model) and not isDroneModel(model) then
                 local hum = model:FindFirstChildOfClass("Humanoid")
                 local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
                 if hum and root and hum.Health > 0 then
@@ -684,14 +796,23 @@ local function updateZeroLine()
 end
 
 -- ============================================================================
--- Input & Loops
+-- Ввод и циклы
 -- ============================================================================
 UserInputService.InputBegan:Connect(function(input, gp)
+    if State.WaitingForAimKey and input.UserInputType == Enum.UserInputType.Keyboard then
+        Config.Aim.KeyCode = input.KeyCode
+        State.WaitingForAimKey = false
+        aimKeyBtn.Text = "Бинд аима: " .. input.KeyCode.Name
+        return
+    end
+
     if gp then return end
+
     if input.KeyCode == Enum.KeyCode.Zero or input.KeyCode == Enum.KeyCode.KeypadZero then
         Main.Visible = not Main.Visible
-    elseif input.KeyCode == Enum.KeyCode.Q then
+    elseif input.KeyCode == Config.Aim.KeyCode then
         Config.Aim.Enabled = not Config.Aim.Enabled
+        setAimToggle(Config.Aim.Enabled)
         if not Config.Aim.Enabled then State.LockedTarget = nil end
     elseif input.KeyCode == Enum.KeyCode.Space and Config.Move.InfJump then
         local _, hum = getChar()
@@ -705,31 +826,18 @@ RunService.RenderStepped:Connect(function()
     FOVCircle.Visible = Config.Aim.Enabled and Config.Aim.ShowFOV
     if Config.Aim.Enabled then
         local target = State.LockedTarget
-        if not target or not getChar(target) or isSameTeam(target) then
+        local part = getTargetPart(target)
+        if not part then
             target = getClosestAimTarget()
             State.LockedTarget = target
+            part = getTargetPart(target)
         end
-        if target then
-            local char, _, root = getChar(target)
-            local part = char and (char:FindFirstChild(Config.Aim.TargetPart) or root)
-            if part then
-                local desired = CFrame.lookAt(Camera.CFrame.Position, part.Position)
-                Camera.CFrame = Camera.CFrame:Lerp(desired, Config.Aim.Smoothness)
-            end
+        if part then
+            local desired = CFrame.lookAt(Camera.CFrame.Position, part.Position)
+            Camera.CFrame = Camera.CFrame:Lerp(desired, Config.Aim.Smoothness)
         end
     end
     updateESP()
-end)
-
-task.spawn(function()
-    while Gui.Parent do
-        if Config.ZeroLine.NpcESP or Config.ZeroLine.PromptESP or Config.ZeroLine.AutoPrompt then
-            updateZeroLine()
-        elseif #State.WorldESPObjects > 0 then
-            clearWorldESP()
-        end
-        task.wait(0.35)
-    end
 end)
 
 RunService.Stepped:Connect(function()
@@ -767,4 +875,15 @@ RunService.Stepped:Connect(function()
     end
 end)
 
-print("[REBASE HUB] Loaded. RightShift=Toggle UI, '-'=Minimize, Q=Aimbot.")
+task.spawn(function()
+    while Gui.Parent do
+        if Config.ZeroLine.DroneESP or Config.ZeroLine.NpcESP or Config.ZeroLine.PromptESP or Config.ZeroLine.AutoPrompt then
+            updateZeroLine()
+        elseif #State.WorldESPObjects > 0 then
+            clearWorldESP()
+        end
+        task.wait(0.35)
+    end
+end)
+
+print("[REBASE HUB] Загружен. 0=Панель, '-'=Свернуть.")
