@@ -53,6 +53,9 @@ local Config = {
     },
     ZeroLine = {
         DroneESP = false,
+        DroneNoclip = false,
+        DroneSpeed = false,
+        DroneSpeedVal = 80,
         NpcESP = false,
         PromptESP = false,
         AutoPrompt = false,
@@ -490,6 +493,15 @@ local zlPage = createPage("Zero Line")
 addToggle(zlPage, "ЕСП на дроны", Config.ZeroLine.DroneESP, function(v)
     Config.ZeroLine.DroneESP = v
 end)
+addToggle(zlPage, "Ноуклип дрона", Config.ZeroLine.DroneNoclip, function(v)
+    Config.ZeroLine.DroneNoclip = v
+end)
+addToggle(zlPage, "Спидхак дрона", Config.ZeroLine.DroneSpeed, function(v)
+    Config.ZeroLine.DroneSpeed = v
+end)
+addStepper(zlPage, "Скорость дрона", Config.ZeroLine.DroneSpeedVal, 10, 20, 300, "%d", function(v)
+    Config.ZeroLine.DroneSpeedVal = v
+end)
 addToggle(zlPage, "ЕСП на NPC", Config.ZeroLine.NpcESP, function(v)
     Config.ZeroLine.NpcESP = v
 end)
@@ -683,6 +695,18 @@ local function clearWorldESP()
     table.clear(State.WorldESPObjects)
 end
 
+local function getControlledDrone()
+    local subj = Camera.CameraSubject
+    if subj then
+        local model = subj:IsA("Model") and subj or subj:FindFirstAncestorWhichIsA("Model")
+        if model and model ~= LocalPlayer.Character then
+            local part = getDronePart(model)
+            if part then return model, part end
+        end
+    end
+    return nil, nil
+end
+
 local function updateZeroLine()
     clearWorldESP()
     local _, _, myRoot = getChar()
@@ -872,6 +896,28 @@ RunService.Stepped:Connect(function()
         if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.yAxis end
         State.FlyBV.Velocity = move.Magnitude > 0 and (move.Unit * Config.Move.FlySpeed) or Vector3.zero
         State.FlyBG.CFrame = Camera.CFrame
+    end
+    if Config.ZeroLine.DroneNoclip or Config.ZeroLine.DroneSpeed then
+        local droneModel, dronePart = getControlledDrone()
+        if droneModel and dronePart then
+            if Config.ZeroLine.DroneNoclip then
+                for _, p in ipairs(droneModel:GetDescendants()) do
+                    if p:IsA("BasePart") then p.CanCollide = false end
+                end
+            end
+            if Config.ZeroLine.DroneSpeed then
+                local move = Vector3.zero
+                if UserInputService:IsKeyDown(Enum.KeyCode.W) then move += Camera.CFrame.LookVector end
+                if UserInputService:IsKeyDown(Enum.KeyCode.S) then move -= Camera.CFrame.LookVector end
+                if UserInputService:IsKeyDown(Enum.KeyCode.A) then move -= Camera.CFrame.RightVector end
+                if UserInputService:IsKeyDown(Enum.KeyCode.D) then move += Camera.CFrame.RightVector end
+                if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.yAxis end
+                if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.yAxis end
+                if move.Magnitude > 0 then
+                    dronePart.AssemblyLinearVelocity = move.Unit * Config.ZeroLine.DroneSpeedVal
+                end
+            end
+        end
     end
 end)
 
