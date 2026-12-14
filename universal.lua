@@ -53,13 +53,10 @@ local Config = {
     },
     ZeroLine = {
         DroneESP = false,
-        DroneBoxes = true,
+        DroneBoxes = false,
         DroneNames = true,
         DroneDistance = 600,
         DroneColorIndex = 2, -- Голубой
-        DroneNoclip = false,
-        DroneSpeed = false,
-        DroneSpeedVal = 80,
         NpcESP = false,
         PromptESP = false,
         AutoPrompt = false,
@@ -509,15 +506,6 @@ end)
 addStepper(zlPage, "Дистанция дронов", Config.ZeroLine.DroneDistance, 100, 100, 2000, "%d", function(v)
     Config.ZeroLine.DroneDistance = v
 end)
-addToggle(zlPage, "Ноуклип дрона", Config.ZeroLine.DroneNoclip, function(v)
-    Config.ZeroLine.DroneNoclip = v
-end)
-addToggle(zlPage, "Спидхак дрона", Config.ZeroLine.DroneSpeed, function(v)
-    Config.ZeroLine.DroneSpeed = v
-end)
-addStepper(zlPage, "Скорость дрона", Config.ZeroLine.DroneSpeedVal, 10, 20, 300, "%d", function(v)
-    Config.ZeroLine.DroneSpeedVal = v
-end)
 addToggle(zlPage, "ЕСП на NPC", Config.ZeroLine.NpcESP, function(v)
     Config.ZeroLine.NpcESP = v
 end)
@@ -709,39 +697,6 @@ local function clearWorldESP()
         if obj and obj.Parent then obj:Destroy() end
     end
     table.clear(State.WorldESPObjects)
-end
-
-local function findMyDrone()
-    local subj = Camera.CameraSubject
-    if subj then
-        local model = subj:IsA("Model") and subj or subj:FindFirstAncestorWhichIsA("Model")
-        if model and model ~= LocalPlayer.Character and isDroneModel(model) then
-            return model, getDronePart(model)
-        end
-    end
-
-    local myName = LocalPlayer.Name:lower()
-    local nearestModel, nearestPart, nearestDist = nil, nil, 25
-    local camPos = Camera.CFrame.Position
-
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if isDroneModel(obj) then
-            local part = getDronePart(obj)
-            if part then
-                if obj.Name:lower():find(myName, 1, true) then
-                    return obj, part
-                end
-                local d = (part.Position - camPos).Magnitude
-                if d < nearestDist then
-                    nearestDist = d
-                    nearestModel = obj
-                    nearestPart = part
-                end
-            end
-        end
-    end
-
-    return nearestModel, nearestPart
 end
 
 local function updateZeroLine()
@@ -938,29 +893,6 @@ RunService.Stepped:Connect(function()
         if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.yAxis end
         State.FlyBV.Velocity = move.Magnitude > 0 and (move.Unit * Config.Move.FlySpeed) or Vector3.zero
         State.FlyBG.CFrame = Camera.CFrame
-    end
-    if Config.ZeroLine.DroneNoclip or Config.ZeroLine.DroneSpeed then
-        local droneModel, dronePart = findMyDrone()
-        if droneModel and dronePart then
-            if Config.ZeroLine.DroneNoclip then
-                for _, p in ipairs(droneModel:GetDescendants()) do
-                    if p:IsA("BasePart") then p.CanCollide = false end
-                end
-            end
-            if Config.ZeroLine.DroneSpeed then
-                local move = Vector3.zero
-                if UserInputService:IsKeyDown(Enum.KeyCode.W) then move += Camera.CFrame.LookVector end
-                if UserInputService:IsKeyDown(Enum.KeyCode.S) then move -= Camera.CFrame.LookVector end
-                if UserInputService:IsKeyDown(Enum.KeyCode.A) then move -= Camera.CFrame.RightVector end
-                if UserInputService:IsKeyDown(Enum.KeyCode.D) then move += Camera.CFrame.RightVector end
-                if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.yAxis end
-                if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.yAxis end
-                if move.Magnitude > 0 then
-                    dronePart.CFrame = dronePart.CFrame + (move.Unit * (Config.ZeroLine.DroneSpeedVal * 0.016))
-                    dronePart.AssemblyLinearVelocity = Vector3.zero
-                end
-            end
-        end
     end
 end)
 
