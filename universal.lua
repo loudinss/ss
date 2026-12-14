@@ -101,12 +101,20 @@ local function isDroneModel(model)
     local nameLower = model.Name:lower()
     local parentLower = model.Parent and model.Parent.Name:lower() or ""
     if nameLower:find("crate") or nameLower:find("box") or nameLower:find("chest") or nameLower:find("supply")
+        or nameLower:find("case") or nameLower:find("pack") or nameLower:find("pickup") or nameLower:find("station")
+        or nameLower:find("pad") or nameLower:find("spawn")
         or parentLower:find("crate") or parentLower:find("box") then
         return false
     end
     if nameLower:find("drone") or parentLower:find("drone") then
+        if model:FindFirstChildWhichIsA("ProximityPrompt", true) or model:FindFirstChildWhichIsA("ClickDetector", true) then
+            return false
+        end
         local part = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
-        return part ~= nil
+        if not part or part.Anchored then
+            return false
+        end
+        return true
     end
     return false
 end
