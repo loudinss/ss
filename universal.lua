@@ -920,7 +920,13 @@ RunService.RenderStepped:Connect(function()
             Camera.CFrame = Camera.CFrame:Lerp(desired, Config.Aim.Smoothness)
         end
     end
-    updateESP()
+end)
+
+task.spawn(function()
+    while Gui.Parent do
+        updateESP()
+        task.wait(0.2)
+    end
 end)
 
 RunService.Stepped:Connect(function()
@@ -965,7 +971,7 @@ task.spawn(function()
         elseif #State.WorldESPObjects > 0 then
             clearWorldESP()
         end
-        task.wait(0.35)
+        task.wait(1.0)
     end
 end)
 
