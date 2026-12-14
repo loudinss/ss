@@ -921,7 +921,9 @@ RunService.RenderStepped:Connect(function()
             part = getTargetPart(target)
         end
         if part then
-            local aimPos = part.Position + (part.AssemblyLinearVelocity * Config.Aim.Prediction)
+            local dist = (part.Position - Camera.CFrame.Position).Magnitude
+            local pred = (dist >= 60) and Config.Aim.Prediction or 0
+            local aimPos = part.Position + (part.AssemblyLinearVelocity * pred)
             local desired = CFrame.lookAt(Camera.CFrame.Position, aimPos)
             Camera.CFrame = Camera.CFrame:Lerp(desired, Config.Aim.Smoothness)
         end
