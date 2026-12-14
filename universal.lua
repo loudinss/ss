@@ -111,6 +111,45 @@ local function getDronePart(model)
     return model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
 end
 
+local function isAllyDrone(model)
+    if not model then return false end
+    local myTeam = LocalPlayer.Team
+
+    local teamAttr = model:GetAttribute("Team")
+    if teamAttr ~= nil and myTeam then
+        if tostring(teamAttr) == myTeam.Name then return true end
+        return false
+    end
+
+    local ownerAttr = model:GetAttribute("Owner")
+    if ownerAttr ~= nil then
+        local ownerName = tostring(ownerAttr)
+        if ownerName == LocalPlayer.Name then return true end
+        local p = Players:FindFirstChild(ownerName)
+        if p and myTeam and p.Team == myTeam then return true end
+        return false
+    end
+
+    local ownerVal = model:FindFirstChild("Owner")
+    if ownerVal then
+        if ownerVal:IsA("ObjectValue") and ownerVal.Value and ownerVal.Value:IsA("Player") then
+            if ownerVal.Value == LocalPlayer then return true end
+            if myTeam and ownerVal.Value.Team == myTeam then return true end
+            return false
+        elseif ownerVal:IsA("StringValue") then
+            if ownerVal.Value == LocalPlayer.Name then return true end
+            local p = Players:FindFirstChild(ownerVal.Value)
+            if p and myTeam and p.Team == myTeam then return true end
+            return false
+        end
+    end
+
+    if model.Name:lower():find(LocalPlayer.Name:lower(), 1, true) then
+        return true
+    end
+    return false
+end
+
 -- ============================================================================
 -- Интерфейс
 -- ============================================================================
@@ -605,7 +644,7 @@ local function getClosestAimTarget()
 
     if mode == 2 or mode == 3 then
         for _, obj in ipairs(Workspace:GetDescendants()) do
-            if isDroneModel(obj) then
+            if isDroneModel(obj) and (not Config.Aim.TeamCheck or not isAllyDrone(obj)) then
                 local part = getDronePart(obj)
                 if part and (part.Position - myRoot.Position).Magnitude <= Config.Aim.MaxDistance then
                     local sp, onScreen = Camera:WorldToViewportPoint(part.Position)
@@ -705,13 +744,16 @@ local function updateZeroLine()
     if not myRoot then return end
 
     if Config.ZeroLine.DroneESP then
-        local droneColor = Config.ESP.Colors[Config.ZeroLine.DroneColorIndex].Color
         for _, obj in ipairs(Workspace:GetDescendants()) do
             if isDroneModel(obj) then
                 local part = getDronePart(obj)
                 if part then
                     local dist = (part.Position - myRoot.Position).Magnitude
                     if dist <= Config.ZeroLine.DroneDistance then
+                        local ally = isAllyDrone(obj)
+                        local droneColor = ally and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(255, 65, 65)
+                        local tag = ally and "[СВОЙ ДРОН]" or "[ВРАГ ДРОН]"
+
                         if Config.ZeroLine.DroneBoxes then
                             local box = Instance.new("BoxHandleAdornment")
                             box.Adornee = part
@@ -727,7 +769,7 @@ local function updateZeroLine()
                         if Config.ZeroLine.DroneNames then
                             local bb = Instance.new("BillboardGui")
                             bb.Adornee = part
-                            bb.Size = UDim2.fromOffset(140, 28)
+                            bb.Size = UDim2.fromOffset(160, 28)
                             bb.StudsOffset = Vector3.new(0, 2.5, 0)
                             bb.AlwaysOnTop = true
                             bb.Parent = part
@@ -735,7 +777,7 @@ local function updateZeroLine()
                             local lbl = Instance.new("TextLabel")
                             lbl.Size = UDim2.fromScale(1, 1)
                             lbl.BackgroundTransparency = 1
-                            lbl.Text = string.format("[ДРОН] %s | %dm", obj.Name, math.floor(dist))
+                            lbl.Text = string.format("%s %s | %dm", tag, obj.Name, math.floor(dist))
                             lbl.TextColor3 = droneColor
                             lbl.TextStrokeTransparency = 0.25
                             lbl.Font = Enum.Font.GothamBold
