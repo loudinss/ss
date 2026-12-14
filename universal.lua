@@ -99,6 +99,10 @@ local function isDroneModel(model)
     if Players:GetPlayerFromCharacter(model) then return false end
     local nameLower = model.Name:lower()
     local parentLower = model.Parent and model.Parent.Name:lower() or ""
+    if nameLower:find("crate") or nameLower:find("box") or nameLower:find("chest") or nameLower:find("supply")
+        or parentLower:find("crate") or parentLower:find("box") then
+        return false
+    end
     if nameLower:find("drone") or parentLower:find("drone") then
         local part = model.PrimaryPart or model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
         return part ~= nil
