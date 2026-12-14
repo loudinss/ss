@@ -89,6 +89,8 @@ if oldGui then oldGui:Destroy() end
 local Gui = Instance.new("ScreenGui")
 Gui.Name = "RebaseHubGUI"
 Gui.ResetOnSpawn = false
+Gui.IgnoreGuiInset = true
+Gui.DisplayOrder = 999999
 Gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 Gui.Parent = PlayerGui
 
@@ -554,7 +556,7 @@ end
 -- ============================================================================
 UserInputService.InputBegan:Connect(function(input, gp)
     if gp then return end
-    if input.KeyCode == Enum.KeyCode.RightShift then
+    if input.KeyCode == Enum.KeyCode.Zero or input.KeyCode == Enum.KeyCode.KeypadZero then
         Main.Visible = not Main.Visible
     elseif input.KeyCode == Enum.KeyCode.Q then
         Config.Aim.Enabled = not Config.Aim.Enabled
