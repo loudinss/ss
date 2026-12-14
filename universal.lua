@@ -24,8 +24,9 @@ local Config = {
         FOV = 180,
         ShowFOV = true,
         Smoothness = 0.25,
+        Prediction = 0.08, -- упреждение для снайперки (подбирается под пинг)
         TeamCheck = false,
-        MaxDistance = 350,
+        MaxDistance = 1500,
     },
     ESP = {
         Enabled = true,
@@ -476,6 +477,12 @@ end)
 addStepper(combatPage, "Плавность", Config.Aim.Smoothness, 0.05, 0.05, 1.0, "%.2f", function(v)
     Config.Aim.Smoothness = v
 end)
+addStepper(combatPage, "Упреждение (снайп.)", Config.Aim.Prediction, 0.02, 0.0, 0.30, "%.2f", function(v)
+    Config.Aim.Prediction = v
+end)
+addStepper(combatPage, "Дистанция аима", Config.Aim.MaxDistance, 150, 150, 2000, "%d", function(v)
+    Config.Aim.MaxDistance = v
+end)
 addToggle(combatPage, "Игнор своей команды", Config.Aim.TeamCheck, function(v)
     Config.Aim.TeamCheck = v
 end)
@@ -900,7 +907,8 @@ RunService.RenderStepped:Connect(function()
             part = getTargetPart(target)
         end
         if part then
-            local desired = CFrame.lookAt(Camera.CFrame.Position, part.Position)
+            local aimPos = part.Position + (part.AssemblyLinearVelocity * Config.Aim.Prediction)
+            local desired = CFrame.lookAt(Camera.CFrame.Position, aimPos)
             Camera.CFrame = Camera.CFrame:Lerp(desired, Config.Aim.Smoothness)
         end
     end
