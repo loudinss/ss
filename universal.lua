@@ -49,6 +49,12 @@ local Config = {
         Noclip = false,
         InfJump = false,
     },
+    ZeroLine = {
+        NpcESP = false,
+        PromptESP = false,
+        AutoPrompt = false,
+        PromptRange = 12,
+    },
 }
 
 local State = {
@@ -56,6 +62,7 @@ local State = {
     Minimized = false,
     ActiveTab = "Combat",
     ESPObjects = {},
+    WorldESPObjects = {},
     FlyBV = nil,
     FlyBG = nil,
 }
@@ -189,6 +196,23 @@ TabLayout.Parent = TabBar
 
 local Pages = {}
 local TabButtons = {}
+
+local function addButton(page, label, onClick)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -4, 0, 32)
+    btn.BackgroundColor3 = Color3.fromRGB(45, 75, 145)
+    btn.Text = label
+    btn.TextColor3 = Color3.fromRGB(240, 244, 255)
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 13
+    btn.Parent = page
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 6)
+    c.Parent = btn
+
+    btn.MouseButton1Click:Connect(onClick)
+end
 
 local function createPage(name)
     local page = Instance.new("ScrollingFrame")
@@ -427,6 +451,35 @@ addToggle(movePage, "Infinite Jump", Config.Move.InfJump, function(v)
     Config.Move.InfJump = v
 end)
 
+local zlPage = createPage("Zero Line")
+addToggle(zlPage, "NPC / Mob ESP", Config.ZeroLine.NpcESP, function(v)
+    Config.ZeroLine.NpcESP = v
+end)
+addToggle(zlPage, "Loot / Prompt ESP", Config.ZeroLine.PromptESP, function(v)
+    Config.ZeroLine.PromptESP = v
+end)
+addToggle(zlPage, "Auto-Interact Prompts", Config.ZeroLine.AutoPrompt, function(v)
+    Config.ZeroLine.AutoPrompt = v
+end)
+addStepper(zlPage, "Prompt Range", Config.ZeroLine.PromptRange, 2, 6, 30, "%d", function(v)
+    Config.ZeroLine.PromptRange = v
+end)
+addButton(zlPage, "Dump Remotes & Folders (F9)", function()
+    print("=== [ZERO LINE] Workspace Folders ===")
+    for _, obj in ipairs(Workspace:GetChildren()) do
+        if obj:IsA("Folder") or obj:IsA("Model") then
+            print("WS:", obj.ClassName, obj.Name)
+        end
+    end
+    print("=== [ZERO LINE] ReplicatedStorage Remotes ===")
+    local rs = game:GetService("ReplicatedStorage")
+    for _, obj in ipairs(rs:GetDescendants()) do
+        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+            print("RS:", obj.ClassName, obj:GetFullName())
+        end
+    end
+end)
+
 -- Minimize & Dragging
 MinBtn.MouseButton1Click:Connect(function()
     State.Minimized = not State.Minimized
@@ -551,6 +604,85 @@ local function updateESP()
     end
 end
 
+local function clearWorldESP()
+    for _, obj in ipairs(State.WorldESPObjects) do
+        if obj and obj.Parent then obj:Destroy() end
+    end
+    table.clear(State.WorldESPObjects)
+end
+
+local function updateZeroLine()
+    clearWorldESP()
+    local _, _, myRoot = getChar()
+    if not myRoot then return end
+
+    if Config.ZeroLine.NpcESP then
+        for _, model in ipairs(Workspace:GetDescendants()) do
+            if model:IsA("Model") and not Players:GetPlayerFromCharacter(model) then
+                local hum = model:FindFirstChildOfClass("Humanoid")
+                local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+                if hum and root and hum.Health > 0 then
+                    local dist = (root.Position - myRoot.Position).Magnitude
+                    if dist <= Config.ESP.MaxDistance then
+                        local bb = Instance.new("BillboardGui")
+                        bb.Adornee = root
+                        bb.Size = UDim2.fromOffset(140, 30)
+                        bb.StudsOffset = Vector3.new(0, 3, 0)
+                        bb.AlwaysOnTop = true
+                        bb.Parent = root
+
+                        local lbl = Instance.new("TextLabel")
+                        lbl.Size = UDim2.fromScale(1, 1)
+                        lbl.BackgroundTransparency = 1
+                        lbl.Text = string.format("[NPC] %s | %d HP | %dm", model.Name, math.floor(hum.Health), math.floor(dist))
+                        lbl.TextColor3 = Color3.fromRGB(255, 185, 70)
+                        lbl.TextStrokeTransparency = 0.25
+                        lbl.Font = Enum.Font.GothamBold
+                        lbl.TextSize = 11
+                        lbl.Parent = bb
+
+                        table.insert(State.WorldESPObjects, bb)
+                    end
+                end
+            end
+        end
+    end
+
+    if Config.ZeroLine.PromptESP or Config.ZeroLine.AutoPrompt then
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("ProximityPrompt") and obj.Enabled then
+                local part = obj.Parent and obj.Parent:IsA("BasePart") and obj.Parent or obj:FindFirstAncestorWhichIsA("BasePart")
+                if part then
+                    local dist = (part.Position - myRoot.Position).Magnitude
+                    if Config.ZeroLine.AutoPrompt and dist <= Config.ZeroLine.PromptRange and type(fireproximityprompt) == "function" then
+                        pcall(fireproximityprompt, obj)
+                    end
+                    if Config.ZeroLine.PromptESP and dist <= Config.ESP.MaxDistance then
+                        local bb = Instance.new("BillboardGui")
+                        bb.Adornee = part
+                        bb.Size = UDim2.fromOffset(140, 26)
+                        bb.StudsOffset = Vector3.new(0, 2, 0)
+                        bb.AlwaysOnTop = true
+                        bb.Parent = part
+
+                        local lbl = Instance.new("TextLabel")
+                        lbl.Size = UDim2.fromScale(1, 1)
+                        lbl.BackgroundTransparency = 1
+                        lbl.Text = string.format("[%s] %dm", (obj.ObjectText ~= "" and obj.ObjectText or obj.Parent.Name), math.floor(dist))
+                        lbl.TextColor3 = Color3.fromRGB(90, 235, 255)
+                        lbl.TextStrokeTransparency = 0.25
+                        lbl.Font = Enum.Font.GothamBold
+                        lbl.TextSize = 11
+                        lbl.Parent = bb
+
+                        table.insert(State.WorldESPObjects, bb)
+                    end
+                end
+            end
+        end
+    end
+end
+
 -- ============================================================================
 -- Input & Loops
 -- ============================================================================
@@ -587,6 +719,17 @@ RunService.RenderStepped:Connect(function()
         end
     end
     updateESP()
+end)
+
+task.spawn(function()
+    while Gui.Parent do
+        if Config.ZeroLine.NpcESP or Config.ZeroLine.PromptESP or Config.ZeroLine.AutoPrompt then
+            updateZeroLine()
+        elseif #State.WorldESPObjects > 0 then
+            clearWorldESP()
+        end
+        task.wait(0.35)
+    end
 end)
 
 RunService.Stepped:Connect(function()
