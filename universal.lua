@@ -107,6 +107,12 @@ local function isDroneModel(model)
         return false
     end
     if nameLower:find("drone") or parentLower:find("drone") then
+        if model.Parent and model.Parent:IsA("Model") and not Players:GetPlayerFromCharacter(model.Parent) then
+            local pName = model.Parent.Name:lower()
+            if pName:find("drone") then
+                return false
+            end
+        end
         if model:FindFirstChildWhichIsA("ProximityPrompt", true) or model:FindFirstChildWhichIsA("ClickDetector", true) then
             return false
         end
