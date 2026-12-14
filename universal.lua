@@ -53,9 +53,10 @@ local Config = {
     },
     ZeroLine = {
         DroneESP = false,
-        DroneNoclip = false,
-        DroneSpeed = false,
-        DroneSpeedVal = 80,
+        DroneBoxes = true,
+        DroneNames = true,
+        DroneDistance = 600,
+        DroneColorIndex = 2, -- Голубой
         NpcESP = false,
         PromptESP = false,
         AutoPrompt = false,
@@ -493,14 +494,17 @@ local zlPage = createPage("Zero Line")
 addToggle(zlPage, "ЕСП на дроны", Config.ZeroLine.DroneESP, function(v)
     Config.ZeroLine.DroneESP = v
 end)
-addToggle(zlPage, "Ноуклип дрона", Config.ZeroLine.DroneNoclip, function(v)
-    Config.ZeroLine.DroneNoclip = v
+addToggle(zlPage, "Боксы дронов", Config.ZeroLine.DroneBoxes, function(v)
+    Config.ZeroLine.DroneBoxes = v
 end)
-addToggle(zlPage, "Спидхак дрона", Config.ZeroLine.DroneSpeed, function(v)
-    Config.ZeroLine.DroneSpeed = v
+addToggle(zlPage, "Подписи дронов", Config.ZeroLine.DroneNames, function(v)
+    Config.ZeroLine.DroneNames = v
 end)
-addStepper(zlPage, "Скорость дрона", Config.ZeroLine.DroneSpeedVal, 10, 20, 300, "%d", function(v)
-    Config.ZeroLine.DroneSpeedVal = v
+addCycle(zlPage, "Цвет ЕСП дронов", { "Красный", "Голубой", "Зелёный", "Жёлтый", "Белый" }, Config.ZeroLine.DroneColorIndex, function(idx)
+    Config.ZeroLine.DroneColorIndex = idx
+end)
+addStepper(zlPage, "Дистанция дронов", Config.ZeroLine.DroneDistance, 100, 100, 2000, "%d", function(v)
+    Config.ZeroLine.DroneDistance = v
 end)
 addToggle(zlPage, "ЕСП на NPC", Config.ZeroLine.NpcESP, function(v)
     Config.ZeroLine.NpcESP = v
@@ -695,57 +699,50 @@ local function clearWorldESP()
     table.clear(State.WorldESPObjects)
 end
 
-local function getControlledDrone()
-    local subj = Camera.CameraSubject
-    if subj then
-        local model = subj:IsA("Model") and subj or subj:FindFirstAncestorWhichIsA("Model")
-        if model and model ~= LocalPlayer.Character then
-            local part = getDronePart(model)
-            if part then return model, part end
-        end
-    end
-    return nil, nil
-end
-
 local function updateZeroLine()
     clearWorldESP()
     local _, _, myRoot = getChar()
     if not myRoot then return end
 
     if Config.ZeroLine.DroneESP then
+        local droneColor = Config.ESP.Colors[Config.ZeroLine.DroneColorIndex].Color
         for _, obj in ipairs(Workspace:GetDescendants()) do
             if isDroneModel(obj) then
                 local part = getDronePart(obj)
                 if part then
                     local dist = (part.Position - myRoot.Position).Magnitude
-                    if dist <= Config.ESP.MaxDistance then
-                        local box = Instance.new("BoxHandleAdornment")
-                        box.Adornee = part
-                        box.AlwaysOnTop = true
-                        box.ZIndex = 5
-                        box.Size = Vector3.new(3, 2, 3)
-                        box.Color3 = Color3.fromRGB(0, 225, 255)
-                        box.Transparency = 0.45
-                        box.Parent = part
-                        table.insert(State.WorldESPObjects, box)
+                    if dist <= Config.ZeroLine.DroneDistance then
+                        if Config.ZeroLine.DroneBoxes then
+                            local box = Instance.new("BoxHandleAdornment")
+                            box.Adornee = part
+                            box.AlwaysOnTop = true
+                            box.ZIndex = 5
+                            box.Size = Vector3.new(3, 2, 3)
+                            box.Color3 = droneColor
+                            box.Transparency = 0.45
+                            box.Parent = part
+                            table.insert(State.WorldESPObjects, box)
+                        end
 
-                        local bb = Instance.new("BillboardGui")
-                        bb.Adornee = part
-                        bb.Size = UDim2.fromOffset(140, 28)
-                        bb.StudsOffset = Vector3.new(0, 2.5, 0)
-                        bb.AlwaysOnTop = true
-                        bb.Parent = part
+                        if Config.ZeroLine.DroneNames then
+                            local bb = Instance.new("BillboardGui")
+                            bb.Adornee = part
+                            bb.Size = UDim2.fromOffset(140, 28)
+                            bb.StudsOffset = Vector3.new(0, 2.5, 0)
+                            bb.AlwaysOnTop = true
+                            bb.Parent = part
 
-                        local lbl = Instance.new("TextLabel")
-                        lbl.Size = UDim2.fromScale(1, 1)
-                        lbl.BackgroundTransparency = 1
-                        lbl.Text = string.format("[ДРОН] %s | %dm", obj.Name, math.floor(dist))
-                        lbl.TextColor3 = Color3.fromRGB(0, 225, 255)
-                        lbl.TextStrokeTransparency = 0.25
-                        lbl.Font = Enum.Font.GothamBold
-                        lbl.TextSize = 11
-                        lbl.Parent = bb
-                        table.insert(State.WorldESPObjects, bb)
+                            local lbl = Instance.new("TextLabel")
+                            lbl.Size = UDim2.fromScale(1, 1)
+                            lbl.BackgroundTransparency = 1
+                            lbl.Text = string.format("[ДРОН] %s | %dm", obj.Name, math.floor(dist))
+                            lbl.TextColor3 = droneColor
+                            lbl.TextStrokeTransparency = 0.25
+                            lbl.Font = Enum.Font.GothamBold
+                            lbl.TextSize = 11
+                            lbl.Parent = bb
+                            table.insert(State.WorldESPObjects, bb)
+                        end
                     end
                 end
             end
@@ -896,28 +893,6 @@ RunService.Stepped:Connect(function()
         if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.yAxis end
         State.FlyBV.Velocity = move.Magnitude > 0 and (move.Unit * Config.Move.FlySpeed) or Vector3.zero
         State.FlyBG.CFrame = Camera.CFrame
-    end
-    if Config.ZeroLine.DroneNoclip or Config.ZeroLine.DroneSpeed then
-        local droneModel, dronePart = getControlledDrone()
-        if droneModel and dronePart then
-            if Config.ZeroLine.DroneNoclip then
-                for _, p in ipairs(droneModel:GetDescendants()) do
-                    if p:IsA("BasePart") then p.CanCollide = false end
-                end
-            end
-            if Config.ZeroLine.DroneSpeed then
-                local move = Vector3.zero
-                if UserInputService:IsKeyDown(Enum.KeyCode.W) then move += Camera.CFrame.LookVector end
-                if UserInputService:IsKeyDown(Enum.KeyCode.S) then move -= Camera.CFrame.LookVector end
-                if UserInputService:IsKeyDown(Enum.KeyCode.A) then move -= Camera.CFrame.RightVector end
-                if UserInputService:IsKeyDown(Enum.KeyCode.D) then move += Camera.CFrame.RightVector end
-                if UserInputService:IsKeyDown(Enum.KeyCode.Space) then move += Vector3.yAxis end
-                if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then move -= Vector3.yAxis end
-                if move.Magnitude > 0 then
-                    dronePart.AssemblyLinearVelocity = move.Unit * Config.ZeroLine.DroneSpeedVal
-                end
-            end
-        end
     end
 end)
 
